@@ -50,6 +50,12 @@ input[type=number]{width:110px}
 #lista button[aria-current=true]{border-color:var(--c1);background:#3a2a20;font-weight:700}
 select:focus-visible{outline:3px solid var(--c1);outline-offset:2px}
 #pausar{position:fixed;top:12px;right:12px}
+.gorra{border-top:1px solid var(--borde);margin-top:24px;padding-top:18px}
+.gorra p{margin:0 0 10px}
+.gorra div{display:flex;flex-wrap:wrap;gap:8px}
+.gorra a{flex:1 1 84px;display:flex;align-items:center;justify-content:center;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid var(--c1);color:var(--c1);font-weight:700;text-decoration:none;white-space:nowrap}
+.gorra a:hover{background:var(--c1);color:#211400}
+.gorra a:focus-visible{outline:3px solid var(--texto);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -125,6 +131,7 @@ select:focus-visible{outline:3px solid var(--c1);outline-offset:2px}
     <label><input type="checkbox" id="cBip"> Escuchar las notas</label>
     <label><input type="checkbox" id="cVoces"> Voces</label>
     <label id="lVibra" hidden><input type="checkbox" id="cVibra"> Vibrar al acertar</label></div>
+  <section class="gorra" aria-label="Aportes a la gorra"></section>
 </div></main>
 
 <button id="pausar" hidden>Pausa</button>
@@ -137,6 +144,7 @@ select:focus-visible{outline:3px solid var(--c1);outline-offset:2px}
 <section class="pantalla velo" id="pFin" hidden><div class="caja"><h2 id="finTitulo"></h2>
   <dl id="finDatos"></dl><p id="finSesgo"></p>
   <div class="fila"><button class="fuerte" id="bOtra">Jugar otra vez</button><button id="bAplicar" hidden>Aplicar offset</button><button id="bVolver">Cambiar canción o ajustes</button></div>
+  <section class="gorra" aria-label="Aportes a la gorra"></section>
 </div></section>
 
 <script>
@@ -1080,6 +1088,23 @@ $('buscar').oninput=pintarLista;
 $('bQuitarChart').addEventListener('click',()=>{elegido=null;pintarLista()});
 $('fCancion').addEventListener('change',()=>{++pedido;elegido=null;pintarLista()});
 leerBiblioteca();
+
+/* ============ 7. A LA GORRA ============ */
+// Aportes por Mercado Pago. Se muestran en el inicio y en los resultados: cambiá acá el texto, los montos o los links
+const GORRA_TEXTO='Juego a la gorra: si te gustó, podés hacer un aporte para seguir apoyando las producciones independientes.';
+const GORRA=[
+  ['$500','https://mpago.la/1ZKw1gW'],
+  ['$1000','https://mpago.la/2gL5bQV'],
+  ['$1500','https://mpago.la/2j4GHTw'],
+  ['$2000','https://mpago.la/2kKPEYa'],
+  ['Otro monto','https://link.mercadopago.com.ar/escuchaalagorra']
+];
+for(const caja of document.querySelectorAll('.gorra')){
+  const p=document.createElement('p'),fila=document.createElement('div');p.textContent=GORRA_TEXTO;
+  fila.append(...GORRA.map(([monto,url])=>{const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent=monto;
+    a.setAttribute('aria-label',(monto.startsWith('$')?'Aportar '+monto:'Aportar otro monto')+' por Mercado Pago');return a}));
+  caja.append(p,fila);
+}
 </script>
 </body>
 </html>
