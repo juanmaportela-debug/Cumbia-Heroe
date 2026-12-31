@@ -381,6 +381,13 @@ function leerChart(txt){
   return {partes,nombre:meta.name||'',artista:meta.artist||'',corr:parseFloat((meta.offset||'0').replace(',','.'))||0};
 }
 const esMidiChart=partes=>partes.some(p=>PISTAS[p.pista]);
+// Charts viejos (Frets on Fire): notes.mid con una sola pista sin nombre y notas solo en las 4 franjas de 5 trastes
+const NOTES_MID=/(^| - )notes\.midi?$/i;
+function sinNombre(archivo,partes){
+  const p=partes[0];
+  if(!NOTES_MID.test(archivo.name)||partes.length!==1||p.pista||!p.brutas.every(n=>n.midi>=60&&n.midi<=100&&n.midi%12<5))return false;
+  p.pista='PART GUITAR';return true;
+}
 function chartDeMidi(pm){
   const base={Easy:60,Medium:72,Hard:84,Expert:96},partes=[];
   for(const p of pm){const instr=PISTAS[p.pista];if(!instr)continue;
@@ -532,16 +539,16 @@ function ponerChart(c,archivo,ini){
   c.archivo=archivo;chart=c;usarChart();
 }
 /* Recibe cualquier combinación: canción, chart, song.ini o la carpeta entera de un tema */
-const ES_AUDIO=/\.(mp3|wav|ogg|opus|m4a|aac|flac)$/i, STEM=/^(song|guitar|guitar_coop|bass|rhythm|keys|vocals(_\d)?|drums(_\d)?|backing)\.\w+$/i;
+const ES_AUDIO=/\.(mp3|wav|ogg|opus|m4a|aac|flac)$/i, STEM=/(^| - )(song|guitar|guitar_coop|bass|rhythm|keys|vocals(_\d)?|drums(_\d)?|backing)\.\w+$/i;
 async function recibir(lista){
   const fs=[...lista],con=re=>fs.filter(f=>re.test(f.name));
   let audios=fs.filter(f=>(ES_AUDIO.test(f.name)||/^audio\/(?!.*midi)/.test(f.type))&&!/\.midi?$/i.test(f.name)&&!/^(preview|crowd)\./i.test(f.name));
-  const ch=con(/\.chart$/i)[0],md=con(/\.midi?$/i),mid=md.find(f=>/^notes\./i.test(f.name))||md[0],ini=con(/\.ini$/i)[0];
+  const ch=con(/\.chart$/i)[0],md=con(/\.midi?$/i),mid=md.find(f=>NOTES_MID.test(f.name))||md[0],ini=con(/^song\.ini$/i)[0]||con(/\.ini$/i).find(f=>!/^desktop\.ini$/i.test(f.name));
   if(!audios.length&&!ch&&!mid){const x=fs[0]?fs[0].name:'';estado(/\.(zip|rar|7z|sng)$/i.test(x)?'Descomprimí ese archivo y cargá el audio y el chart que tiene adentro.':`No reconozco "${x}". Cargá un audio y, si tenés, un .chart o notes.mid.`,true);return}
   const yo=++carga;let nuevo=null,suelto=null;
   try{
     if(ch)nuevo=leerChart(await leerTexto(ch));
-    else if(mid){const p=leerMidi(await mid.arrayBuffer());if(esMidiChart(p))nuevo=chartDeMidi(p);else suelto=mid}
+    else if(mid){const p=leerMidi(await mid.arrayBuffer());if(esMidiChart(p)||sinNombre(mid,p))nuevo=chartDeMidi(p);else suelto=mid}
   }catch(e){if(yo===carga)estado(`No pude leer ${(ch||mid).name}: ${e.message}`,true);return}
   const meta=ini&&nuevo?leerIni(await leerTexto(ini)):null;if(yo!==carga)return;
   if(audios.length){
@@ -554,6 +561,7 @@ async function recibir(lista){
       estado(audios.length>1?`Abriendo pista ${i+1} de ${audios.length}…`:'Abriendo '+audios[i].name+'…');
       const b=await decodificar(audios[i]);if(yo!==carga)return;
       buf=buf?sumar(buf,b):b}
+    if(audios.length>1)sinSaturar(buf);
     }catch(e){if(yo!==carga)return;cancion=null;crudas=[];$('bGuia').disabled=$('bMidi').disabled=true;$('nombre').textContent='Elegí o soltá la canción y el chart';estado('No pude abrir el audio. Probá con MP3, WAV u OGG.',true);return}
     const nombre=audios.length>1?`${audios.length} pistas de audio`:audios[0].name;
     quitarChart();
@@ -562,6 +570,11 @@ async function recibir(lista){
     else{ponerCancion(buf,nombre);if(suelto)cargarMidi(suelto)}
   }else if(nuevo)ponerChart(nuevo,(ch||mid).name,meta);
   else cargarMidi(suelto);
+}
+// Al sumar pistas el volumen puede pasarse del máximo: se baja la mezcla entera
+function sinSaturar(buf){
+  let p=0;for(let i=0;i<buf.numberOfChannels;i++){const x=buf.getChannelData(i);for(let j=0;j<x.length;j++){const v=Math.abs(x[j]);if(v>p)p=v}}
+  if(p>1)for(let i=0;i<buf.numberOfChannels;i++){const x=buf.getChannelData(i);for(let j=0;j<x.length;j++)x[j]/=p}
 }
 // Mezcla en el mismo buffer para no tener todas las pistas en memoria a la vez
 function sumar(a,b){
@@ -1009,7 +1022,11 @@ function armarTemas(rutas){
   }
   const temas=[],base=p=>p.slice(p.lastIndexOf('/')+1).replace(/\.\w+$/,'').toLowerCase();
   for(const [d,fs] of carpetas){
-    const audio=fs.filter(p=>ES_AUDIO.test(p)&&!/\/(preview|crowd)\.\w+$/i.test(p));if(!audio.length)continue;
+    let audio=fs.filter(p=>ES_AUDIO.test(p)&&!/\/(preview|crowd)\.\w+$/i.test(p));if(!audio.length)continue;
+    // Si hay pistas de Clone Hero (guitar, song…) no se descargan otros audios ni desktop.ini
+    const pistas=d===CARPETA?[]:audio.filter(p=>STEM.test(p.slice(d.length)));
+    fs.splice(0,fs.length,...fs.filter(p=>!/\/desktop\.ini$/i.test(p)&&(!pistas.length||!audio.includes(p)||pistas.includes(p))));
+    if(pistas.length)audio=pistas;
     // Archivos sueltos con el mismo nombre (tema.ogg + tema.chart) forman un tema cada uno
     const pares=fs.filter(p=>NOTAS.test(p)&&audio.some(a=>base(a)===base(p)));
     const sueltos=pares.length&&(d===CARPETA||pares.length>1);
